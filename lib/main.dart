@@ -1,15 +1,25 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:learn/pages/about_page.dart';
 import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'database_helper.dart';
 
-// IMPORT FILE KEYBOARD YANG BARU DIBUAT
+// IMPORT FILE PENDUKUNG
+import 'pages/about_page.dart';
 import 'widgets/keyboard.dart';
 import 'pages/history_page.dart';
 import 'pages/learning_page.dart';
-import 'bugis_engine.dart';
+import 'bugis_engine.dart'; // Pastikan file ini sudah di-update dengan kode SQLite tadi
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // INISIALISASI DATABASE CLOUD (SUPABASE)
+  await Supabase.initialize(
+    url: 'https://kbffzxsfbjzgobsqfqcu.supabase.co',
+    anonKey:
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtiZmZ6eHNmYmp6Z29ic3FmcWN1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY4NDkxODYsImV4cCI6MjA5MjQyNTE4Nn0.r2-xjq_T3FCp-rQsOMfy9QPjEjmuFIgMwDYoIlJq97I',
+  );
   runApp(const BugisApp());
 }
 
@@ -43,6 +53,7 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
+    DatabaseHelper().syncCloudToLocal();
     Timer(const Duration(seconds: 3), () {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (context) => const MainNavigation()),
@@ -126,10 +137,8 @@ class _MainNavigationState extends State<MainNavigation> {
   }
 }
 
-// ... (Bagian import dan BugisEngine tetap sama, tidak perlu diubah)
-
 // ==========================================
-// 4. HALAMAN TRANSLATOR (REVISI UI KHUSUS MODE 2)
+// 4. HALAMAN TRANSLATOR (SUDAH DIPERBAIKI ASYNC-NYA)
 // ==========================================
 class TranslatorPage extends StatefulWidget {
   const TranslatorPage({super.key});
@@ -173,7 +182,9 @@ class _TranslatorPageState extends State<TranslatorPage> {
     }
   }
 
-  void _processInput(String text) {
+  // --- REVISI PENTING DI SINI (TAMBAH ASYNC) ---
+  void _processInput(String text) async {
+    // Tambahkan 'async'
     if (text.isEmpty) {
       _res1Ctrl.clear();
       _res2Ctrl.clear();
@@ -181,22 +192,26 @@ class _TranslatorPageState extends State<TranslatorPage> {
     }
 
     if (_mode == 0) {
-      // Latin -> Lontara
-      // Fungsi ini otomatis sudah pakai removeDoubleConsonants (karena sudah diedit di step 1)
+      // Latin -> Lontara (Ini logic biasa, gak perlu database)
       _res1Ctrl.text = BugisEngine.transliterateToLontara(text);
       _res2Ctrl.clear();
     } else if (_mode == 1) {
-      // Indo -> Bugis
-      // [PERUBAHAN DISINI] Gunakan fungsi smartTranslateIndoToBugis
-      var res = BugisEngine.smartTranslateIndoToBugis(text);
+      // Indo -> Bugis (BUTUH DATABASE -> ASYNC)
+      // Tambahkan 'await' karena fungsi ini sekarang baca SQLite
+      var res = await BugisEngine.smartTranslateIndoToBugis(text);
 
-      _res1Ctrl.text = res['latin']!; // Contoh: "Bolaku"
-      _res2Ctrl.text = res['lontara']!; // Contoh: "ᨅᨚᨒᨀᨘ"
+      setState(() {
+        // Update UI setelah data didapat
+        _res1Ctrl.text = res['latin'] ?? "";
+        _res2Ctrl.text = res['lontara'] ?? "";
+      });
     } else if (_mode == 2) {
-      // Lontara -> Latin & Indo
-      var res = BugisEngine.translateLontaraToLatinAndIndo(text);
-      _res1Ctrl.text = res['latin']!;
-      _res2Ctrl.text = res['indo']!;
+      var res = await BugisEngine.translateLontaraToLatinAndIndo(text);
+
+      setState(() {
+        _res1Ctrl.text = res['latin']!; // Hasil bacaan Latin (Contoh: bola)
+        _res2Ctrl.text = res['indo']!; // Hasil arti Indo (Contoh: rumah)
+      });
     }
   }
 
