@@ -295,49 +295,59 @@ class BugisEngine {
     if (lontaraText.isEmpty) return {'latin': '', 'indo': ''};
 
     // 1. BUAT REVERSE MAP (Lontara -> Latin)
+    // Kita balik syllableMap, dari value (aksara) menjadi key
     Map<String, String> reverseMap = {};
     syllableMap.forEach((k, v) {
+      // Prioritaskan huruf yang lebih panjang jika ada value yang sama (meski jarang)
       if (!reverseMap.containsKey(v) || k.length > reverseMap[v]!.length) {
         reverseMap[v] = k;
       }
     });
+    // Tambahan khusus untuk tanda petik/glottal
     reverseMap['ᨛ'] = "'";
 
     // 2. TRANSLITERASI (LONTARA KE LATIN)
     String rawLatin = "";
     int i = 0;
+
+    // Perbaikan Looping Transliterasi
     while (i < lontaraText.length) {
       bool found = false;
+
+      // Coba cek 2 karakter sekaligus (misal huruf dasar + vokal: ᨀ + ᨗ = ki)
       if (i + 1 < lontaraText.length) {
         String pair = lontaraText.substring(i, i + 2);
         if (reverseMap.containsKey(pair)) {
           rawLatin += reverseMap[pair]!;
-          i += 2;
+          i += 2; // Lompat 2 karakter karena sudah terdeteksi sebagai pair
           found = true;
           continue;
         }
       }
-      String char = lontaraText[i];
-      if (reverseMap.containsKey(char)) {
-        rawLatin += reverseMap[char]!;
-        found = true;
-      } else {
-        rawLatin += char;
+
+      // Coba cek 1 karakter
+      if (!found) {
+        String char = lontaraText[i];
+        if (reverseMap.containsKey(char)) {
+          rawLatin += reverseMap[char]!;
+        } else {
+          rawLatin +=
+              char; // Biarkan karakter asli jika tidak ada di map (misal spasi)
+        }
+        i++; // Lompat 1 karakter
       }
-      if (!found)
-        i++;
-      else
-        i++;
     }
 
     // 3. RAPIIKAN HASIL LATIN
+    // Hilangkan vokal ganda yang sering muncul dari transliterasi Lontara ke Latin
     String cleanLatin = rawLatin
         .replaceAll("aa", "a")
         .replaceAll("ai", "i")
         .replaceAll("au", "u")
         .replaceAll("ae", "e")
         .replaceAll("ao", "o")
-        .replaceAll("aê", "ê");
+        .replaceAll("aê", "ê")
+        .replaceAll("a'", "'"); // Tambahan: perbaiki a' menjadi ' saja
 
     // 4. CARI ARTI KE DATABASE (Per Kata)
     final db = DatabaseHelper();
@@ -345,13 +355,48 @@ class BugisEngine {
     List<String> indoResult = [];
 
     for (String word in words) {
+      // Bersihkan kata dari tanda baca kecuali petik satu
       String cleanWord = word.replaceAll(RegExp(r"[^a-zA-Z0-9']"), "");
+      if (cleanWord.isEmpty)
+        continue; // Skip jika jadi kosong setelah dibersihkan
 
+      // --- LOGIKA BARU: REVERSE STEMMING BUGIS -> INDO ---
+      String baseWord = cleanWord;
+      String prefixIndo = "";
+      String suffixIndo = "";
+
+      // Memeriksa dan memotong akhiran (enklitik/sufiks) bahasa Bugis
+      if (cleanWord.endsWith("ku")) {
+        baseWord = cleanWord.substring(0, cleanWord.length - 2);
+        suffixIndo = "ku";
+      } else if (cleanWord.endsWith("mu")) {
+        baseWord = cleanWord.substring(0, cleanWord.length - 2);
+        suffixIndo = "mu";
+      } else if (cleanWord.endsWith("na")) {
+        baseWord = cleanWord.substring(0, cleanWord.length - 2);
+        suffixIndo = "nya";
+      } else if (cleanWord.endsWith("ka'")) {
+        baseWord = cleanWord.substring(0, cleanWord.length - 3);
+        prefixIndo = "saya ";
+      }
+
+      // 1. Coba cari kata utuhnya terlebih dahulu
       var data = await db.getArtiBugis(cleanWord);
+
       if (data != null) {
         indoResult.add(data['indo']);
       } else {
-        indoResult.add(cleanWord);
+        // 2. Jika kata utuh tidak ditemukan, cari kata dasarnya
+        var dataBase = await db.getArtiBugis(baseWord);
+
+        if (dataBase != null) {
+          // Gabungkan: awalan + arti dasar + akhiran
+          String artiIndo = prefixIndo + dataBase['indo'] + suffixIndo;
+          indoResult.add(artiIndo);
+        } else {
+          // 3. Jika tetap tidak ada, kembalikan kata aslinya
+          indoResult.add(cleanWord);
+        }
       }
     }
 
