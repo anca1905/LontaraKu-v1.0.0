@@ -53,12 +53,22 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    DatabaseHelper().syncCloudToLocal();
+    _initAndSync();
     Timer(const Duration(seconds: 3), () {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (context) => const MainNavigation()),
-      );
+      if (mounted) {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (context) => const MainNavigation()),
+        );
+      }
     });
+  }
+
+  // Sync awal (sekali) lalu aktifkan realtime listener latar belakang
+  Future<void> _initAndSync() async {
+    // Tarik semua data cloud -> lokal saat pertama buka app
+    await DatabaseHelper().syncCloudToLocal();
+    // Aktifkan listener Supabase Realtime agar perubahan cloud otomatis tersinkron
+    DatabaseHelper().startRealtimeSync();
   }
 
   @override
